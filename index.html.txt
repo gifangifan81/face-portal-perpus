@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kunci Wajah - Perpustakaan Digital SMK 2 Al-hikmah 1</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .card { width: 100%; max-width: 480px; background: #1e293b; border-radius: 16px; padding: 20px; box-shadow: 0 20px 40px rgba(0,0,0,.35); }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    p { font-size: 13px; color: #cbd5e1; margin: 0 0 14px; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    select, input, button { padding: 10px 12px; border-radius: 10px; border: 1px solid #334155; font-size: 14px; }
+    select, input { flex: 1; background: #0f172a; color: #fff; }
+    button { background: #10b981; color: #fff; font-weight: 700; cursor: pointer; border: none; }
+    button.secondary { background: #334155; }
+    video { width: 100%; border-radius: 12px; background: #020617; min-height: 240px; object-fit: cover; }
+    .status { margin-top: 12px; font-size: 13px; color: #93c5fd; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Gerbang Masuk Wajah (AI)</h1>
+    <p>Verifikasi wajah untuk membuka akses Perpustakaan Digital.</p>
+
+    <div class="row">
+      <select id="modeSelect">
+        <option value="login">Mode: Buka Kunci (Login)</option>
+        <option value="enroll">Mode: Daftarkan Wajah</option>
+      </select>
+      <button type="button" class="secondary" onclick="startCam()">Aktifkan Kamera</button>
+    </div>
+
+    <div class="row" id="enrollEmailBox" style="display:none;">
+      <input type="email" id="enrollEmail" placeholder="Email siswa/admin terdaftar (mis. siswa1@sekolah.com)">
+    </div>
+
+    <video id="video" autoplay muted playsinline></video>
+    <div class="status" id="status">Memuat model wajah...</div>
+
+    <div class="row" style="margin-top:12px;">
+      <button type="button" id="actionBtn" style="width:100%;" onclick="runFaceGate()">Verifikasi & Buka Kunci</button>
+    </div>
+  </div>
+
+  <script>
+    // GANTI dengan URL Web App (/exec) hasil Deploy Google Apps Script kamu
+    const APPS_SCRIPT_WEBAPP_URL = 'https://script.google.com/macros/s/GANTI_DEPLOYMENT_ID/exec';
+    const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+    const THRESHOLD = 0.52;
+    let modelsReady = false;
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('mode') === 'enroll') document.getElementById('modeSelect').value = 'enroll';
+    if (params.get('email')) document.getElementById('enrollEmail').value = params.get('email');
+
+    const modeSelect = document.getElementById('modeSelect');
+    function syncModeUI() {
+      const isEnroll = modeSelect.value === 'enroll';
+      document.getElementById('enrollEmailBox').style.display = isEnroll ? 'flex' : 'none';
+      document.getElementById('actionBtn').textContent = isEnroll ? 'Rekam & Simpan Wajah' : 'Verifikasi & Buka Kunci';
+    }
+    modeSelect.addEventListener('change', syncModeUI);
+    syncModeUI();
+
+    async function loadModels() {
+      if (modelsReady) return;
+      await Promise.all([
+        faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+      ]);
+      modelsReady = true;
+    }
+
+    async function startCam() {
+      const status = document.getElementById('status');
+      try {
+        status.textContent = 'Memuat model AI...';
+        await loadModels();
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        const video = document.getElementById('video');
+        video.srcObject = stream;
+        await video.play();
+        status.textContent = 'Kamera aktif. Posisikan wajah di tengah.';
+      } catch (e) {
+        status.textContent = 'Gagal kamera: ' + (e.message || e);
+      }
+    }
+
+    async function apiPost(payload) {
+      const res = await fetch(APPS_SCRIPT_WEBAPP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return res.json();
+    }
+
+    async function getDescriptor(samples = 1) {
+      const video = document.getElementById('video');
+      const list = [];
+      for (let i = 0; i < samples; i++) {
+        const det = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
+        if (det && det.descriptor) list.push(Array.from(det.descriptor));
+      }
+      if (!list.length) return null;
+      const avg = new Array(list[0].length).fill(0);
+      list.forEach(v => v.forEach((val, idx) => avg[idx] += val));
+      return avg.map(x => x / list.length);
+    }
+
+    async function runFaceGate() {
+      const status = document.getElementById('status');
+      const btn = document.getElementById('actionBtn');
+      btn.disabled = true;
+      try {
+        await loadModels();
+        const isEnroll = modeSelect.value === 'enroll';
+        const desc = await getDescriptor(isEnroll ? 3 : 1);
+        if (!desc) throw new Error('Wajah tidak terdeteksi.');
+
+        if (isEnroll) {
+          const email = document.getElementById('enrollEmail').value.trim();
+          if (!email) throw new Error('Email wajib diisi untuk daftar wajah.');
+          const out = await apiPost({ action: 'enroll', email, descriptor: desc });
+          status.textContent = out.message || 'Selesai.';
+          return;
+        }
+
+        const tplRes = await apiPost({ action: 'templates' });
+        const templates = tplRes.templates || [];
+        let best = null, bestDist = Infinity;
+        templates.forEach(t => {
+          if (!Array.isArray(t.descriptor) || t.descriptor.length !== desc.length) return;
+          const d = faceapi.euclideanDistance(desc, t.descriptor);
+          if (d < bestDist) { bestDist = d; best = t; }
+        });
+
+        if (!best || bestDist > THRESHOLD) {
+          await apiPost({
+            action: 'log',
+            email: best ? best.email : '-',
+            nama: best ? best.nama : '-',
+            distance: bestDist < Infinity ? bestDist : null,
+            status: 'Gagal - Tidak Cocok'
+          });
+          status.textContent = 'Kunci ditolak (jarak: ' + (bestDist < Infinity ? bestDist.toFixed(3) : '-') + ').';
+          return;
+        }
+
+        const auth = await apiPost({ action: 'verifyLogin', email: best.email, distance: bestDist });
+        if (!auth.success) throw new Error(auth.message || 'Gagal membuka kunci.');
+
+        status.textContent = 'Terverifikasi: ' + best.nama + '. Membuka perpustakaan...';
+        const sep = APPS_SCRIPT_WEBAPP_URL.includes('?') ? '&' : '?';
+        location.href = `${APPS_SCRIPT_WEBAPP_URL}${sep}faceToken=${encodeURIComponent(auth.token)}`;
+      } catch (e) {
+        status.textContent = 'Error: ' + (e.message || e);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    startCam();
+  </script>
+</body>
+</html>
