@@ -45,7 +45,6 @@
   </div>
 
   <script>
-    // GANTI dengan URL Web App (/exec) hasil Deploy Google Apps Script kamu
     const APPS_SCRIPT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbynG6gYRinP2zkkTCzhtanxXoNjQb_BT3RD4-zFkYB2xptLDaay_fFv1Wzn1uvOpblo/exec';
     const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
     const THRESHOLD = 0.52;
@@ -167,3 +166,17 @@
   </script>
 </body>
 </html>
+```
+
+### 2. Perubahan Minimal di `index.html` Apps Script (Supaya Dashboard Tetap Utuh)
+Di `index.html` versi lama kamu yang tampilan perpustakaannya sudah muncul, cukup pastikan 3 hal ini saja (tanpa membuang `#adminDashboard` atau `#studentDashboard`):
+
+1. Di `<head>`, arahkan `STANDALONE_FACE_PORTAL_URL` ke root GitHub Pages kamu (`[https://gifangifan81.github.io/face-portal-perpus/](https://gifangifan81.github.io/face-portal-perpus/)`) dan biarkan `window.INITIAL_FACE_USER = <?!= initialFaceUserJson || 'null' ?>;`[cite: 13, 14].
+2. Di `openFaceLoginModal()` dan `openEnrollFaceModal(email, nama)`, **jangan** menunggu kamera iframe gagal—langsung buka portal GitHub Pages di tab atas/baru dengan parameter `mode` dan `email`[cite: 10, 13]:
+   ```javascript
+   function openFacePortal(mode, email) {
+     const url = new URL(STANDALONE_FACE_PORTAL_URL);
+     url.searchParams.set('mode', mode);
+     if (email) url.searchParams.set('email', email);
+     window.open(url.toString(), '_blank', 'noopener,noreferrer');
+   }
